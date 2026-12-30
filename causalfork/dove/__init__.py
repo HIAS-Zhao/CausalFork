@@ -1,0 +1,1 @@
+"""CogVideoX adapters for DOVE."""

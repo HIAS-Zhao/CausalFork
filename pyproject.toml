@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "causalfork"
+version = "1.0.0"
+description = "One-step video super-resolution with a shared decoder trunk"
+license = {file = "LICENSE"}
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "torch>=2.3", "safetensors>=0.4", "opencv-python>=4.9"]
+
+[project.optional-dependencies]
+training = ["lpips==0.1.4", "torchmetrics==1.8.2", "torchvision"]
+evaluation = ["pyiqa==0.1.15", "pytorch-fid==0.3.0", "torchmetrics==1.8.2", "lpips==0.1.4"]
+seedvr2 = [
+    "diffusers==0.29.1", "transformers==4.38.2", "huggingface-hub==0.25.2",
+    "omegaconf==2.3.0", "einops==0.7.0", "rotary-embedding-torch==0.5.3",
+    "mediapy==1.2.0", "torchvision", "triton; sys_platform == 'linux'",
+]
+dove = ["diffusers==0.33.1", "transformers>=4.45,<5", "accelerate", "sentencepiece", "torchvision"]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["causalfork*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
