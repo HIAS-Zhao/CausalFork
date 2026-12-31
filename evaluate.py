@@ -12,9 +12,11 @@ import numpy as np
 import torch
 
 from causalfork.evaluation.metrics import (
+    PAIR_METRICS,
     Metrics,
     Moments,
     distances,
+    finite_mean,
     flow,
     psnr,
     ssim,
@@ -36,7 +38,9 @@ def evaluate(source, net=None, dataset=None, ref_source=None):
         sr_win.clear()
         ref_win.clear()
 
-    scores = defaultdict(list)
+    scores = defaultdict(list, warp=[])
+    if net is not None:
+        scores["s_delta_lp"] = []
     prior = None
     sr_batch, gt_batch = [], []
     count = 0
@@ -81,10 +85,11 @@ def evaluate(source, net=None, dataset=None, ref_source=None):
         raise ValueError("Empty sequence")
     if sr_batch:
         net.update_fid(sr_batch, gt_batch)
-    result = {"frames": count, "warp": None}
+    result = {"frames": count}
     for key, values in scores.items():
-        valid = [v for v in values if v is not None and np.isfinite(v)]
-        result[key] = float(np.mean(valid)) if valid else None
+        result[key], valid = finite_mean(values)
+        if key in PAIR_METRICS:
+            result[key + "_pairs"] = valid
     if references is not None:
         if next(references, None) is not None:
             raise ValueError("Reference has extra frames")
@@ -121,15 +126,19 @@ def aggregate(rows):
         "windows",
         "segment_misses",
         "pooled_misses",
+        *(name + "_pairs" for name in PAIR_METRICS),
     }:
         values = [
-            (r[key], r["frames"] - 1 if key in ("warp", "s_delta_lp") else 1)
+            (r[key], r[key + "_pairs"] if key in PAIR_METRICS else 1)
             for r in rows
-            if r.get(key) is not None
+            if r.get(key) is not None and np.isfinite(r[key])
         ]
+        count = sum(weight for _, weight in values)
+        if key in PAIR_METRICS:
+            result[key + "_pairs"] = count
         result[key] = (
             float(np.average([a for a, b in values], weights=[b for a, b in values]))
-            if sum(b for a, b in values)
+            if count
             else None
         )
         if key == "warp":

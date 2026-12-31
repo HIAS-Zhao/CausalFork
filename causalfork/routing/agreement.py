@@ -18,10 +18,9 @@ def relative_rms(pred, ref, dove=False):
     """Compare unscaled frame-zero means in BCTHW posteriors."""
     x, y = (v[:, :16, :1] for v in (pred, ref))
     if dove:
-        return (
-            torch.linalg.vector_norm((x - y).float())
-            / torch.linalg.vector_norm(y.float())
-        ).item()
+        err = (x.float() - y.float()).square().mean()
+        power = y.float().square().mean().clamp_min(1e-9)
+        return (err / power).sqrt().item()
     x, y = x[0, :, 0].float(), y[0, :, 0].float()
     err = (x - y).square().mean(0)
     power = y.square().mean(0)

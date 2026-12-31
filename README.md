@@ -113,7 +113,7 @@ python infer.py --backbone dove --weights weights/dove --policy checked \
 | --- | --- |
 | `fast_exact` (SeedVR2) or `exact` (DOVE) | Run the optimized original codec. |
 | `fast` | Use Direct and ForkHead throughout. |
-| `balanced` | Screen the LR window, then compare heads on frame zero. Keep the original first frame and 20 student frames, switch to original synthesis on the same trunk, or restart with the same noise. |
+| `balanced` | Screen the LR window, then compare heads on frame zero. Keep the frame-zero probe output and 20 student frames, switch to original synthesis on the same trunk, or restart with the same noise. |
 | `checked` | Check the first posterior mean and use five original frames on a successful prefix probe. A failed decoder check selects original synthesis. |
 
 Balanced uses scale 1 on SeedVR2 and 1.04 on DOVE. Checked uses relative RMS limits 0.19804663956165314 and 0.12 and prefix thresholds 33.42 and 35.6 dB, respectively. DOVE checks each window. It retains the first nine decoded frames for cache continuation.
@@ -159,7 +159,7 @@ Full evaluation loads pretrained metric networks, which may download weights on 
 
 Use `--reference` with matching Fast-Exact or Exact frames from the same windows and seeds. Each full window reports tile-mean PSNR for frames 0–4, 5–20 and 16–20. The segment score is their minimum. Overlapping tails use the last five newly delivered frames for segment scoring. Pooled PSNR uses every delivered RGB value in the window. The output counts `segment_misses` and `pooled_misses` below 26 and 30 dB, including separate full and tail counts.
 
-The `overall` summary weights `s_delta_lp` and `warp` (`warp_pair_mean`) by adjacent pairs. `warp_video_mean` weights videos equally. The two `pooled_paired_*` FIDs merge feature statistics across all paired datasets. Undefined metrics appear as JSON `null`. Use `--output` to save the report, or omit it for JSON on stdout.
+In dataset and `overall` summaries, `warp_video_mean` weights videos equally, as in Table V. The `warp` score (`warp_pair_mean`) weights valid adjacent pairs equally across clips, as in Supplementary Table XIII. Each video reports separate counts of valid pairs for `warp` and `s_delta_lp`, and each metric uses its own count for pooling. The two `pooled_paired_*` FIDs merge feature statistics across all paired datasets. Undefined metrics appear as JSON `null`. Use `--output` to save the report, or omit it for JSON on stdout.
 
 ## Citation
 

@@ -38,9 +38,16 @@ def parts(x, first, step):
         yield from x[:, :, first:].split(step, 2)
 
 
-def groups(x, scale, batch):
-    # Group only like-shaped tiles. The original tile lattice is unaltered.
+def groups(x, scale, batch, v=None):
+    # CogVideoX tests the full tile size, not the smaller overlap stride.
     hh, ww = x.shape[-2:]
+    if not getattr(v, "use_tiling", True) or (
+        hh <= getattr(v, "tile_latent_min_height", 30) * scale
+        and ww <= getattr(v, "tile_latent_min_width", 45) * scale
+    ):
+        yield ((0, 0),), x
+        return
+    # Group only like-shaped tiles. The original tile lattice is unaltered.
     d = defaultdict(list)
     for i, y in enumerate(range(0, hh, 25 * scale)):
         for j, u in enumerate(range(0, ww, 36 * scale)):
@@ -53,6 +60,9 @@ def groups(x, scale, batch):
 
 
 def blend(grid, s, copy=False):
+    if len(grid) == 1:
+        tile = grid[0, 0]
+        return tile.clone() if copy else tile
     # Match sequential top-before-left mixing and BF16 scalar multiplication.
     W = {}
 
@@ -150,7 +160,7 @@ def trunk(v, zq, batch):
     if v.post_quant_conv:
         raise ValueError("Unexpected CogVideoX codec state or dimensions")
     records = []
-    for keys, tile in groups(zq, 1, batch):
+    for keys, tile in groups(zq, 1, batch, v):
         cache = {}
         arr = []
         for z in parts(tile, 3, 2):
@@ -191,7 +201,7 @@ def upper(v, records, limit=25):
 
 def decode(v, z, batch):
     grid = {}
-    for keys, tile in groups(z, 1, batch):
+    for keys, tile in groups(z, 1, batch, v):
         cache = None
         out = []
         for q in parts(tile, 3, 2):
@@ -296,7 +306,7 @@ def check_codec(v):
 
 def trunk_start(v, zq):
     records, states = [], []
-    for keys, tile in groups(zq, 1, 4):
+    for keys, tile in groups(zq, 1, 4, v):
         z = tile[:, :, :3]
         h, cache = block(v.decoder, z, {}, True)
         records.append((keys, [(z, h)]))

@@ -7,6 +7,14 @@ import cv2
 import numpy as np
 import torch
 
+PAIR_METRICS = ("warp", "s_delta_lp")
+
+
+def finite_mean(values):
+    """Return the mean and support count over the same finite observations."""
+    valid = [v for v in values if v is not None and np.isfinite(v)]
+    return (float(np.mean(valid)), len(valid)) if valid else (None, 0)
+
 
 @lru_cache(maxsize=4)
 def _grid(h, w):

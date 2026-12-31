@@ -19,7 +19,7 @@ from causalfork.evaluation.metrics import Moments, factor, frechet, grid
 from causalfork.models import DirectEncoder, ForkHead
 from causalfork.models.direct import crop_nominal, prepare_dove
 from causalfork.models.fork_head import SeedRenderer, resize
-from causalfork.routing.agreement import tile_psnr
+from causalfork.routing.agreement import relative_rms, tile_psnr
 from causalfork.routing.lr_screen import lr_screen
 from causalfork.routing.policies import Checked, balanced
 from causalfork.seedvr2.pipeline import SeedPipeline
@@ -168,6 +168,26 @@ def test_checked(e, d):
     assert gate.probe(a + 255)
 
 
+def test_dove_checked_rms():
+    gate = Checked(0.12, 35.6, inherit_shots=False, dove=True)
+    x = torch.ones(1, 32, 7, 4, 4, dtype=torch.bfloat16)
+    zeros = torch.zeros_like(x)
+    assert relative_rms(zeros, zeros, dove=True) == 0.0
+    assert not gate.reencode(zeros, zeros)
+    assert relative_rms(x, zeros, dove=True) == pytest.approx(1 / np.sqrt(1e-9))
+    assert gate.reencode(x, zeros)
+    assert not gate.reencode(x * 1.11, x)
+    assert gate.reencode(x * 1.13, x)
+
+    # 1 - 1/512 rounds to 1 in BF16. The common sample count cancels in FP32.
+    y = x / 512
+    y[:, 16:] = 1
+    y[:, :, 1:] = 1
+    a, b = x[:, :16, :1].float(), y[:, :16, :1].float()
+    expected = torch.linalg.vector_norm(a - b) / torch.linalg.vector_norm(b)
+    assert relative_rms(x, y, dove=True) == expected.item() == 511.0
+
+
 @pytest.mark.parametrize(
     "diff,expected", [(0, "accept"), (8, "switch_head"), (32, "restart")]
 )
@@ -298,6 +318,74 @@ def test_dove_continuation(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    "tiling,h,w,tiles",
+    [(True, 30, 45, 1), (True, 24, 46, 2), (True, 31, 46, 4), (False, 31, 46, 1)],
+)
+def test_dove_tile_boundary(tiling, h, w, tiles):
+    from causalfork.dove import codec
+
+    v = SimpleNamespace(
+        use_tiling=tiling, tile_latent_min_height=30, tile_latent_min_width=45
+    )
+    z = torch.ones(1, 16, 7, h, w)
+    grid = {}
+    for keys, tile in codec.groups(z, 1, 4, v):
+        grid.update(zip(keys, tile.split(1)))
+    assert len(grid) == tiles
+    assert torch.equal(codec.blend(grid, 1, copy=True), z)
+
+
+@pytest.mark.parametrize("diff", [0, 8])
+def test_dove_single_tile_decoding(monkeypatch, diff):
+    from causalfork.dove import codec, pipeline
+
+    lr = torch.zeros(21, 48, 80, 3, dtype=torch.uint8)
+    z = torch.zeros(1, 16, 7, 24, 40)
+
+    def decoder(q, conv_cache):
+        assert q.shape[-2:] == (24, 40)
+        frames = 4 * q.size(2) - 3 * (q.size(2) % 2)
+        return torch.zeros(1, 3, frames, 192, 320), {}
+
+    def block(dec, q, cache, lower, h=None):
+        assert q.shape[-2:] == (24, 40)
+        if lower:
+            frames = 2 * q.size(2) - q.size(2) % 2
+            return torch.zeros(1, 1, frames, 48, 80), {}
+        return dec(q, cache)
+
+    def student(head, lr, latent, trunk, start=0, end=21):
+        assert trunk.shape[-2:] == (48, 80)
+        value = 42 if start else 128 + diff
+        return torch.full((end - start, 192, 320, 3), value, dtype=torch.uint8)
+
+    monkeypatch.setattr(codec, "block", block)
+    monkeypatch.setattr(pipeline, "render", student)
+    pipe = pipeline.DovePipeline.__new__(pipeline.DovePipeline)
+    pipe.v = SimpleNamespace(
+        use_tiling=True,
+        tile_latent_min_height=30,
+        tile_latent_min_width=45,
+        post_quant_conv=None,
+        decoder=decoder,
+        encode=lambda x: SimpleNamespace(latent_dist=z),
+    )
+    pipe.latent = lambda dist, seed: dist
+    pipe.head = None
+    pipe.u = 1.04
+    pipe.checked = Checked(0.12, 35.6, inherit_shots=False, dove=True)
+    exact = pipe.exact(lr, 666)
+    assert exact.shape == (21, 192, 320, 3)
+    fast = student(None, lr, z, codec.shared(codec.trunk(pipe.v, z, 4)))
+    assert fast.shape == exact.shape
+    for out, prefix in [(pipe.balanced(lr, z), 1), (pipe.check_decoder(lr, z), 5)]:
+        assert out.shape == exact.shape
+        assert torch.equal(out[:prefix], exact[:prefix])
+        assert torch.all(out[prefix:] == (128 if diff else 42))
+    assert pipe.checked.accept == (diff == 0)
+
+
 @pytest.mark.parametrize("diff", [0, 8, 32])
 def test_dove_routes(monkeypatch, diff):
     from causalfork.dove import codec, pipeline
@@ -366,7 +454,13 @@ def test_folder_benchmark(tmp_path):
                 str(folder / f"{i}.png"), np.full((size, size, 3), i, np.uint8)
             )
     stats = evaluate(sequence(low, sr, gt))
-    assert stats == {"frames": 3, "psnr": 99.0, "ssim": 1.0, "warp": 4.5}
+    assert stats == {
+        "frames": 3,
+        "psnr": 99.0,
+        "ssim": 1.0,
+        "warp": 4.5,
+        "warp_pairs": 2,
+    }
 
 
 @pytest.fixture
@@ -506,8 +600,20 @@ def test_agreement_and_temporal_averages():
             evaluate([(lr, hr, None)], ref_source=[hr] * n)
     agg = aggregate(
         [
-            {"frames": 2, "warp": 2, "s_delta_lp": 0.2},
-            {"frames": 4, "warp": 6, "s_delta_lp": 0.6},
+            {
+                "frames": 2,
+                "warp": 2,
+                "s_delta_lp": 0.2,
+                "warp_pairs": 1,
+                "s_delta_lp_pairs": 1,
+            },
+            {
+                "frames": 4,
+                "warp": 6,
+                "s_delta_lp": 0.6,
+                "warp_pairs": 3,
+                "s_delta_lp_pairs": 3,
+            },
         ]
     )
     assert agg["warp"] == agg["warp_pair_mean"] == 5
@@ -521,6 +627,31 @@ def test_agreement_and_temporal_averages():
     a.merge(b)
     assert a.count == 2
     np.testing.assert_allclose(a.gaussian()[1], np.full((2, 2), 0.5))
+
+
+def test_valid_pair_weights(monkeypatch):
+    import evaluate as ev
+
+    lr = np.zeros((16, 16, 3), np.uint8)
+    sr = np.zeros((64, 64, 3), np.uint8)
+    monkeypatch.setattr(ev, "warp", Mock(side_effect=[2, None, 8, np.inf, None]))
+    net = Mock()
+    delta = iter([2, np.nan, 8, None, 2])
+    net.scores.side_effect = lambda sr, gt, prev, i: (
+        {"s_delta_lp": next(delta)} if i else {}
+    )
+    a, b, empty, single = [ev.evaluate([(lr, sr, None)] * n, net) for n in (3, 2, 2, 1)]
+    assert a["warp_pairs"] == a["s_delta_lp_pairs"] == 1
+    summary = ev.aggregate([a, b, empty, single])
+    assert summary["warp"] == summary["warp_pair_mean"] == summary["s_delta_lp"] == 5
+    assert summary["warp_pairs"] == summary["s_delta_lp_pairs"] == 2
+    delta_only = ev.evaluate([(lr, sr, None)] * 2, net)
+    mixed = ev.aggregate([a, b, delta_only])
+    assert mixed["warp"] == 5 and mixed["s_delta_lp"] == 4
+    missing = ev.aggregate([empty, single])
+    assert missing["warp_pairs"] == missing["s_delta_lp_pairs"] == 0
+    for name in ("warp", "warp_pair_mean", "warp_video_mean", "s_delta_lp"):
+        assert missing[name] is None
 
 
 @pytest.mark.parametrize("tiling,width", [(True, 80), (False, 96)])
@@ -570,7 +701,9 @@ def test_grid_and_token_kernels(monkeypatch):
     torch.testing.assert_close(ops.rope_fused(f, t), ref)
     torch.testing.assert_close(ops.rotate(t, (f.cos(), f.sin())), ref)
     rms = ops.fast_rms_norm(t).reshape_as(t)
-    torch.testing.assert_close(rms, torch.nn.functional.rms_norm(t, (32,), eps=1e-5))
+    torch.testing.assert_close(
+        rms, t * torch.rsqrt(t.pow(2).mean(-1, keepdim=True) + 1e-5)
+    )
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA tail")
