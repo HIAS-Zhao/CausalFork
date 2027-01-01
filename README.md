@@ -4,7 +4,7 @@
 
 **Authors**
 
-Senwei Hu<sup>1</sup>, Yisheng Zhao<sup>1,*</sup>, Hongyi Chen<sup>1</sup>, Yaoqi Liu<sup>2</sup>, Yibo Wang<sup>1</sup>, Hao Zhou<sup>1</sup>, Yinhe Han<sup>2</sup>, Jianyu Wang<sup>1,3,4</sup>
+Senwei Hu<sup>1</sup>, Hongyi Chen<sup>1</sup>, Yaoqi Liu<sup>2</sup>, Yisheng Zhao<sup>1,*</sup>, Yibo Wang<sup>1</sup>, Yinhe Han<sup>2</sup>, Jianyu Wang<sup>1,3,4</sup>
 
 **Affiliations**
 
@@ -165,7 +165,7 @@ In dataset and `overall` summaries, `warp_video_mean` weights videos equally, as
 
 ```bibtex
 @misc{hu2026causalfork,
-  author = {Hu, Senwei and Zhao, Yisheng and Chen, Hongyi and Liu, Yaoqi and Wang, Yibo and Zhou, Hao and Han, Yinhe and Wang, Jianyu},
+  author = {Hu, Senwei and Chen, Hongyi and Liu, Yaoqi and Zhao, Yisheng and Wang, Yibo and Han, Yinhe and Wang, Jianyu},
   title = {{CausalFork}: Accelerating One-Step Video Super-Resolution with a Shared Decoder Trunk},
   year = {2026},
   howpublished = {\url{https://github.com/HIAS-Zhao/CausalFork}}
@@ -174,7 +174,7 @@ In dataset and `overall` summaries, `warp_video_mean` weights videos equally, as
 
 ## Acknowledgments
 
-We thank the authors of SeedVR2, DOVE, CogVideoX and the benchmark datasets for releasing their work. This work was supported in part by the National Key Research and Development Program of China (2022YFB3902802), the National Natural Science Foundation of China (62025404) and the Beijing Natural Science Foundation (L241013, L258047).
+We thank the authors of SeedVR2, DOVE, CogVideoX and the benchmark datasets for releasing their work. This work was supported in part by the National Science and Technology Major Project of China (No. 2026ZD1316600), the National Natural Science Foundation of China (No. 62025404), and the Zhejiang Provincial Natural Science Foundation of China (No. LQN27D010006).
 
 ## License
 
